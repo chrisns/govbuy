@@ -57,6 +57,10 @@ def _stub_bq(monkeypatch):
     for name in ("rebuild_public", "materialize_sibling", "materialize_track_record", "materialize_fusion", "materialize_observed"):
         monkeypatch.setattr(bq, name, lambda: {})
     monkeypatch.setattr(bq, "materialize_official_appointments", lambda rows: {})
+    # Unstubbed, these reach live BigQuery whenever credentials are present.
+    monkeypatch.setattr(bq, "ch_match_suppliers", lambda: {})
+    monkeypatch.setattr(bq, "coverage", lambda: {"spend_coverage_pct": 0})
+    monkeypatch.setattr(bq, "write_status", lambda *a, **kw: None)
     return loaded
 
 
