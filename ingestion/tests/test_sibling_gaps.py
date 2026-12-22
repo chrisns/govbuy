@@ -25,7 +25,11 @@ def test_long_hole_with_stragglers_is_suspect():
     assert len(found) == sum(1 for d in counts if d.weekday() < 5 and counts[d] == 2)
 
 
-def test_bank_holiday_matches_source_but_lost_day_does_not():
-    assert not sg.is_gap(14, 14)
-    assert sg.is_gap(1, 100)
-    assert sg.is_gap(0, 100)
+def test_gap_means_most_of_the_day_is_absent():
+    day = {f"ocds-{i}" for i in range(34)}
+    assert not sg.is_gap(day, held=lambda o: 34)
+    assert sg.is_gap(day, held=lambda o: 3)
+
+
+def test_near_empty_day_is_never_a_gap():
+    assert not sg.is_gap({"ocds-1"}, held=lambda o: 0)

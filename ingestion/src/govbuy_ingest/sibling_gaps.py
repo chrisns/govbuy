@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from statistics import median, quantiles
 import httpx
+from google.cloud import bigquery
 from . import bq, config
 
 LOOKBACK_DAYS = 730
@@ -35,16 +36,26 @@ def suspect_days(counts: dict[date, int], start: date, end: date) -> list[date]:
     return out
 
 
-def published_upstream(day: date) -> int:
-    """Releases Find a Tender has for the day, capped at one page of 100."""
+def published_upstream(day: date) -> set[str]:
+    """OCIDs Find a Tender released on the day, from its first page of 100."""
     r = httpx.get(FTS, timeout=60, headers={"User-Agent": config.USER_AGENT}, params={
         "limit": 100, "updatedFrom": f"{day}T00:00:00", "updatedTo": f"{day + timedelta(days=1)}T00:00:00"})
     r.raise_for_status()
-    return len(r.json().get("releases") or [])
+    return {rel["ocid"] for rel in r.json().get("releases") or [] if rel.get("ocid")}
 
 
-def is_gap(held: int, upstream: int) -> bool:
-    return upstream >= min(100, 2 * held + 10)
+def held_ocids(ocids: set[str]) -> int:
+    """How many of these processes the corpus holds, whatever date they now carry."""
+    job = bq.client().query(
+        f"SELECT COUNT(DISTINCT ocid) n FROM `{config.PROJECT}.{config.SIBLING_DATASET}.compiled_process` WHERE ocid IN UNNEST(@o)",
+        job_config=bigquery.QueryJobConfig(query_parameters=[bigquery.ArrayQueryParameter("o", "STRING", sorted(ocids))]))
+    return next(iter(job.result()))["n"]
+
+
+def is_gap(upstream: set[str], held=held_ocids) -> bool:
+    """True when most of a day's processes are absent. Daily counts cannot show this: they use each
+    process's latest update, so a complete day shrinks as its processes are updated."""
+    return len(upstream) >= 10 and held(upstream) < len(upstream) / 2
 
 
 def check(upstream=published_upstream, max_confirm: int = 40) -> int:
@@ -57,7 +68,7 @@ def check(upstream=published_upstream, max_confirm: int = 40) -> int:
     if len(suspects) > max_confirm:
         print(f"SIBLING GAP ALERT: {len(suspects)} weekdays of Find a Tender data look missing, {suspects[0]} to {suspects[-1]}.")
         return 2
-    gaps = [d for d in suspects if is_gap(counts.get(d, 0), upstream(d))]
+    gaps = [d for d in suspects if is_gap(upstream(d))]
     if gaps:
         print(f"SIBLING GAP ALERT: Find a Tender days missing from the sibling corpus: {', '.join(map(str, gaps))}.")
         return 2
