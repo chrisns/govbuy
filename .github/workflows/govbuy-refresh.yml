@@ -112,3 +112,9 @@ jobs:
           done
           echo "::error::govbuy.run.cns.me does not serve $today data - the deploy is not live"
           exit 1
+
+      # Last, so a hole in the sibling corpus turns the run red without blocking the site.
+      - name: check the tenders corpus for missing days
+        run: govbuy-ingest sibling-gaps
+        env:
+          GCP_PROJECT: govreposcrape
