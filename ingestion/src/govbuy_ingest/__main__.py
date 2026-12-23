@@ -9,6 +9,7 @@ Modes:
   coverage                                   print the §15 spend-coverage metric
   status                                     print source_status + last run
   liveness                                   dead-man's switch (exit!=0 on alert)
+  sibling-gaps                               missing Find a Tender days upstream (exit!=0 on alert)
   refresh [--operator OP] [--max-docs N]     PROD path: walk the frontier, fetch + Anthropic
                                              extract + verify + gate + load (needs ANTHROPIC_API_KEY)
 """
@@ -23,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="mode", required=True)
     lb = sub.add_parser("load-bundle"); lb.add_argument("path"); lb.add_argument("--match", action="store_true"); lb.add_argument("--est-gbp", type=float, default=0.0)
     sub.add_parser("rebuild"); sub.add_parser("match"); sub.add_parser("coverage")
-    sub.add_parser("status"); sub.add_parser("liveness"); sub.add_parser("seed-reference")
+    sub.add_parser("status"); sub.add_parser("liveness"); sub.add_parser("sibling-gaps"); sub.add_parser("seed-reference")
     rf = sub.add_parser("refresh"); rf.add_argument("--operator", default=None); rf.add_argument("--max-docs", type=int, default=0)
     bf = sub.add_parser("backfill"); bf.add_argument("--operator", default=None)
     sub.add_parser("discover"); sub.add_parser("materialize-sibling"); sub.add_parser("gca-sync"); sub.add_parser("gcloud-sync")
@@ -65,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "liveness":
         from .liveness import check
         return check()
+    if args.mode == "sibling-gaps":
+        from .sibling_gaps import check as gap_check
+        return gap_check()
     if args.mode == "refresh":
         from .pipeline import refresh
         return refresh(operator=args.operator, max_docs=args.max_docs or None)
