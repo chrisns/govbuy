@@ -1,0 +1,56 @@
+name: CI
+# Builds and tests every pull request. No path filters: a required check that is skipped by a path
+# filter stays pending and blocks the merge. No cloud credentials, so nothing here can touch live data.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24" # same as govbuy-refresh.yml
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      # The image Cloud Run serves: covers the compile, the production-only install and the base image.
+      - run: docker build -t govbuy-mcp .
+      - name: start the image and check it responds
+        run: |
+          docker run -d --name api -p 8080:8080 -e GCP_PROJECT=test govbuy-mcp
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health || { docker logs api; exit 1; }
+
+  ingestion:
+    name: Ingestion
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.11" # same as govbuy-refresh.yml
+      - run: pip install "./ingestion[dev]"
+      - run: python -m pytest -q ingestion/tests
+      - run: docker build -t govbuy-ingest ingestion
+      - run: docker run --rm govbuy-ingest --help
